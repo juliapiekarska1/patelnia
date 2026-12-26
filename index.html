@@ -769,7 +769,7 @@ function drawPane() {
     paintActive(false);
   } else {
     pane.innerHTML = `${r.ingredients.length ? `<p class="hint">Zaznacz, co masz w domu. Reszta trafi na listę zakupów.</p>
-      <div class="list">${r.ingredients.map(i => `<label class="row"><input type="checkbox" data-have="${esc(i.id)}" ${i.have ? 'checked' : ''} aria-label="Mam w domu: ${esc(i.name)}"><span class="nm">${esc(i.name)}</span><span class="q">${esc(i.qty)}</span></label>`).join('')}</div>` : `<div class="empty"><h2>Brak składników</h2><p>Dodaj je, a brakujące same trafią na listę zakupów.</p><button class="btn soft" data-act="edit">Dodaj składniki</button></div>`}
+      <div class="list">${r.ingredients.map(i => `<label class="row"><input type="checkbox" data-have="${esc(i.id)}" ${i.have ? 'checked' : ''} aria-label="Mam w domu: ${esc(i.name)}"><span class="nm">${esc(i.name)}</span><span class="q">${esc(i.qty)}</span></label>`).join('')}</div>` : `<div class="empty"><h2>Brak składników</h2><p>Dodaj je, a brakujące same trafią na listę zakupów.</p><button class="btn soft" data-act="${r.video && r.video.kind === 'tiktok' ? 'fillTT' : 'edit'}">${r.video && r.video.kind === 'tiktok' ? 'Pobierz z opisu TikToka' : 'Dodaj składniki'}</button></div>`}
       ${r.ingredients.length ? `<label class="switch"><span>Na liście zakupów<small>Dopisuj brakujące składniki z tego przepisu</small></span><input type="checkbox" role="switch" data-inshop ${r.inShop ? 'checked' : ''}></label>` : ''}`;
   }
 }
@@ -970,7 +970,7 @@ function openForm(r) {
       <div id="coverBox"></div>
       <div class="fs auto"><h3>Wypełnij automatycznie</h3><p class="hint">Wklej opis spod filmu. Składniki i kroki wpiszą się same.</p>
         <textarea class="inp" id="capText" rows="4" placeholder="Wklej tu cały opis" aria-label="Opis filmu"></textarea>
-        <div class="acts"><button class="btn sm" data-act="fillCap">Wypełnij przepis</button><button class="btn soft sm" data-act="copyPrompt">${ic('text')}Polecenie dla AI</button></div>
+        <div class="acts"><button class="btn sm" data-act="fillCap">Wypełnij przepis</button><button class="btn soft sm" data-act="fetchCap" id="fetchBtn" hidden>${ic('down')}Pobierz opis z TikToka</button><button class="btn soft sm" data-act="copyPrompt">${ic('text')}Polecenie dla AI</button></div>
         <p class="hint" style="margin:10px 0 0">Film nie ma opisu? Skopiuj polecenie, wyślij je ze zrzutami ekranu do darmowego czatu AI i wklej tu odpowiedź.</p></div>
       <div class="fs"><label class="lab" for="fName">Nazwa dania</label><input class="inp" id="fName" maxlength="120" autocomplete="off" placeholder="np. Kurczak w sosie maślanym" value="${esc(r ? r.name : '')}"><p class="err" id="nameErr" hidden>Wpisz nazwę dania, żeby zapisać przepis.</p></div>
       <div class="fs"><h3>Kategoria</h3><div class="cats">${CATS.map(c => `<button data-act="cat" data-v="${c}" aria-pressed="${c === F.cat}">${c}</button>`).join('')}</div></div>
@@ -1028,6 +1028,7 @@ function drawSource() {
     : `<div class="linkrow"><input class="inp" id="fLink" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Link do filmu" aria-label="Link do filmu z TikToka" value="${esc(F.video && F.video.kind === 'tiktok' ? F.video.url : F.link || '')}"><button class="btn" data-act="pasteLink">Wklej</button></div><p class="hint" id="linkMsg" style="margin:8px 2px 12px" aria-live="polite">${has ? '' : 'W TikToku stuknij Udostępnij, potem Kopiuj link. Odtwarzanie wymaga internetu.'}</p>`;
 }
 function drawCoverBox() {
+  const fb = $('#fetchBtn'); if (fb) fb.hidden = !(F.src === 'link' && F.video && F.video.kind === 'tiktok');
   const show_ = hasVideo() || F.thumb;
   $('#coverBox').innerHTML = show_ ? `<div class="coverrow"><div class="cv">${cover(F)}</div><div><p>${F.thumb ? 'Tak będzie wyglądać kafelek.' : 'Dodaj okładkę, np. zrzut ekranu z filmu.'}</p><button class="btn soft sm" data-act="pickImage">${ic('image')}${F.thumb ? 'Zmień zdjęcie' : 'Wgraj zdjęcie'}</button></div></div>` : '';
 }
@@ -1099,8 +1100,8 @@ async function handleLink(raw) {
   if (o && o.title) {
     // Oficjalny opis filmu: wypełniamy tylko pusty przepis, żeby nie mieszać w ręcznych wpisach
     const blankForm = !$$('#fIng .nm').some(e => e.value.trim()) && !$$('#fSteps textarea').some(e => e.value.trim());
-    if (blankForm) { const n = fillFrom(o.title); if (n.ing || n.st) got = ' ' + filledMsg(n); }
-    if (!got) got = ' W opisie nie ma składników, możesz je wkleić niżej.';
+    if (blankForm) { const n = fillFrom(o.title); if (n.ing || n.st) { got = ' ' + filledMsg(n); toast(filledMsg(n), null, 6000); } }
+    if (!got) { got = ' W opisie nie ma składników, możesz je wkleić niżej.'; if (blankForm) { $('#capText').value = o.title; grow($('#capText')); } }
   }
   if (o && /^https:\/\//.test(o.thumbnail_url || '')) {
     let th = o.thumbnail_url;
@@ -1123,18 +1124,18 @@ function addStep(s = {}, focus) {
 }
 const UNIT = '(?:kg|g|gram\\p{L}*|dag|dkg|ml|l|litr\\p{L}*|szt\\.?|sztuk\\p{L}*|łyż\\p{L}*|szklan\\p{L}*|ząb\\p{L}*|pusz\\p{L}*|opak\\p{L}*|garś\\p{L}*|pęcz\\p{L}*|plast\\p{L}*|krom\\p{L}*|kost\\p{L}*|cups?|tbsp|tsp|oz|lbs?|cloves?)';
 const NUM = '(?:ok\\.?\\s*)?[\\d½¼¾⅓⅔][\\d.,/½¼¾⅓⅔–-]*';
-const cap1 = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+const cap1 = t => (t = t.replace(/(\p{L})\(/gu, '$1 ('), t) ? t[0].toUpperCase() + t.slice(1) : t;
 const noEmoji = t => t.replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3]/gu, ' ').replace(/[ \t]+/g, ' ').trim();
 function parseIngredient(line) {
   line = noEmoji(line.replace(/\*\*|__/g, '')).replace(/^[\s\-–—•*·▪◦☑✓]+/u, '').replace(/[\s;,.]+$/, '').trim(); if (!line) return null;
-  let m = line.match(new RegExp(`^(${NUM}(?:\\s*${UNIT}(?=\\s))?|szczypta|garść|pół\\s+${UNIT}(?=\\s))\\s+(.+)$`, 'iu'));
+  let m = line.match(new RegExp(`^(${NUM}(?:\\s*${UNIT}(?=\\s))?|szczypta|(?:(?:spora|duża|mała)\\s+)?garść|ćwiartka|połowa|pęczek|pół\\s+${UNIT}(?=\\s))\\s+(.+)$`, 'iu'));
   if (m) return { qty: m[1], name: cap1(m[2]) };
   // „Feta: 200 g”, „Feta - 200 g”, „Feta 200 g”, „Feta (200 g)”
   m = line.match(new RegExp(`^(.+?)\\s*[:–—-]\\s*(${NUM}.*|szczypta|garść|pół\\s.+|do smaku)$`, 'iu')) || line.match(new RegExp(`^(.+?)\\s*\\((${NUM}[^)]*)\\)$`, 'iu')) || line.match(new RegExp(`^(\\D+?)\\s+(${NUM}\\s*${UNIT})$`, 'iu'));
   return m ? { qty: m[2].trim(), name: cap1(m[1].trim()) } : { qty: '', name: cap1(line) };
 }
 /* Rozbiera opis spod filmu na nazwę, składniki i kroki. Działa lokalnie, bez AI. */
-const H_ING = '(?:lista\\s+składników|składniki|potrzebujesz|będziesz\\s+potrzebować|ingredients)';
+const H_ING = '(?:(?:pozostałe|główne|potrzebne)\\s+składniki|lista\\s+składników|składniki|potrzebujesz|będziesz\\s+potrzebować|ingredients)';
 const H_STEP = '(?:sposób\\s+(?:przygotowania|wykonania)|przygotowanie|wykonanie|jak\\s+(?:to\\s+)?zrobić|przepis\\s+krok\\s+po\\s+kroku|kroki|instructions|directions|method)';
 function parseCaption(text) {
   const out = { name: '', time: null, ingredients: [], steps: [] };
@@ -1142,20 +1143,29 @@ function parseCaption(text) {
   const tm = t.match(/czas[^\n\d]{0,30}(\d{1,3})\s*min/i); if (tm) out.time = +tm[1];
   // Nagłówek w środku zdania zaczyna nową linię; bez dwukropka liczy się tylko sam w linii
   t = t.replace(new RegExp(`(?<!\\p{L})(${H_ING}|${H_STEP})(\\s*\\([^)\\n]*\\)|[^\\S\\n]+(?:na|dla|for)[^:\\n]{1,30})?\\s*:`, 'giu'), '\n$1:\n')
-       .replace(/[ \t]*(?:[•▪◦·✅☑✔]|(?:^|\s)[-–—]\s(?=\S+.*\s[-–—]\s))/gu, '\n');
+       // Podtytuły w środku opisu: „… ziemniaki Farsz: -środek z batatów”
+       .replace(/(?<=\S)[^\S\n]+(\p{Lu}\p{L}+(?: \p{Ll}+){0,2}:)(?=\s|$)/gu, '\n$1\n')
+       .replace(/[•▪◦·✅☑✔]\uFE0F?/gu, '\n• ')
+       // Punktory bez spacji, sklejone w jednej linii: „-2 bataty -3łyżki mleka”
+       .replace(/(^|\n|(?<!\d)[^\S\n]+)[-–—](?=[^\s\-–—])/gu, '\n• ')
+       // Punktory ze spacją: „- 2 bataty - 3 łyżki mleka”
+       .split('\n').flatMap(l => {
+         const p = l.split(/(?:^|\s)[-–—]\s+/).filter(x => x.trim());
+         return (p.length > 2 && (/^\s*[-–—]\s/.test(l) || !l.includes(','))) || (p.length > 1 && /^•\s*[\d½¼¾]/.test(l)) ? p.map(x => '• ' + x) : [l];
+       }).join('\n');
   const isH = (l, h) => new RegExp(`^\\P{L}*${h}(?:\\s*\\([^)]*\\)|\\s+(?:na|dla|for)\\s.{1,30})?\\s*:?\\P{L}*$`, 'iu').test(l);
   const sec = { pre: [], ing: [], step: [] }; let cur = 'pre', head = false;
   for (const raw of t.split('\n')) {
-    const l = noEmoji(raw); if (!/[\p{L}\d]/u.test(l)) continue;
+    const l = noEmoji(raw); if (!/[\p{L}\d]/u.test(l) || /^[•\s]*\(?\s*(?:na|dla)\s[^)]{0,20}(?:porcj|os[oó]b|sztuk)\p{L}*\s*\)?$/iu.test(l)) continue;
     if (isH(l, H_ING)) { cur = 'ing'; head = true; continue; }
     if (isH(l, H_STEP)) { cur = 'step'; continue; }
     sec[cur].push(l);
   }
-  const qtyStart = new RegExp(`^[\\s\\-–—*]*(?:${NUM}\\s*(?:${UNIT}(?=\\s)|(?=\\p{L}))|szczypta\\s|garść\\s)`, 'iu');
+  const qtyStart = new RegExp(`^[\\s\\-–—*•]*(?:${NUM}\\s*(?:${UNIT}(?=\\s)|(?=\\p{L}))|szczypta\\s|garść\\s)`, 'iu');
   const numbered = /^\s*\d{1,2}\s*[.)]\s+/;
   if (!head) { // brak nagłówka „Składniki”: bierzemy krótkie linie zaczynające się od ilości
-    const rest = [];
-    for (const l of sec.pre) (qtyStart.test(l) && !numbered.test(l) && l.length < 60 ? sec.ing : rest).push(l);
+    const rest = [], bul = sec.pre.filter(l => l.startsWith('•')).length > 2;
+    for (const l of sec.pre) ((bul && l.startsWith('•')) || qtyStart.test(l) && !numbered.test(l) && l.length < 60 ? sec.ing : rest).push(l);
     sec.pre = rest;
   }
   let ing = sec.ing.filter(l => !/:\s*$/.test(l));
@@ -1171,11 +1181,11 @@ function parseCaption(text) {
   let st = sec.step.flatMap(l => l.split(/\s+(?=\d{1,2}[.)]\s+\p{Lu})/u));
   if (st.length === 1 && !numbered.test(st[0])) st = st[0].split(/(?<=[.!?])\s+(?=\p{Lu})/u);
   out.steps = st.map(l => {
-    l = l.replace(numbered, '').replace(/^[\s\-–—*]+/, '');
+    l = l.replace(/^[\s\-–—*•]+/, '').replace(numbered, '');
     const m = l.match(/^[[(]?(\d{1,2}:\d{2}(?::\d{2})?)[\])]?\s*[-–—:.]*\s*(.+)$/);
     return m ? { t: parseTime(m[1]), text: cap1(m[2]) } : { t: null, text: cap1(l) };
   }).filter(x => x.text.length > 2).slice(0, 40);
-  const first = sec.pre.find(l => /\p{L}{3}/u.test(l) && !/^czas/i.test(l));
+  const first = sec.pre.find(l => /\p{L}{3}/u.test(l) && !/^czas|:\s*$|^•/i.test(l));
   if (first) { const f = first.replace(/^(?:nazwa(?:\s+dania)?|przepis(?:\s+na)?)\s*:\s*/i, '').split(/(?<=[.!?])\s/)[0].replace(/[.:,\s]+$/, ''); out.name = f.length > 70 ? f.slice(0, 70).replace(/\s\S*$/, '') : f; }
   return out;
 }
@@ -1185,13 +1195,25 @@ function fillFrom(text) {
   if (p.name && !$('#fName').value.trim()) { $('#fName').value = p.name; $('#fName').classList.remove('bad'); $('#nameErr').hidden = true; }
   if (p.time) $('#fTime').value = p.time;
   const seen = new Set($$('#fIng .nm').map(e => fold(e.value.trim())).filter(Boolean));
-  const ing = p.ingredients.filter(i => { const k = fold(i.name); return !seen.has(k) && seen.add(k); });
+  const ing = p.ingredients.filter(i => { const k = fold(i.name); return !seen.has(k); });
   const had = new Set($$('#fSteps textarea').map(e => fold(e.value.trim())).filter(Boolean));
   const st = p.steps.filter(x => !had.has(fold(x.text)));
   if (ing.length) { $$('#fIng .line').forEach(x => { if (!$('.nm', x).value.trim() && !$('.qty', x).value.trim()) x.remove(); }); ing.forEach(i => addIng(i)); }
   if (st.length) { $$('#fSteps .line').forEach(x => { if (!$('textarea', x).value.trim()) x.remove(); }); st.forEach(x => grow($('textarea', addStep(x)))); }
   F.dirty = true;
   return { ing: ing.length, st: st.length };
+}
+/* Pobiera opis filmu z TikToka. Gdy nie ma w nim składników, pokazuje go w polu, żeby było widać, co przyszło. */
+async function fetchCaption() {
+  const me = F, v = F && F.src === 'link' && F.video; if (!v || !v.vid) return;
+  toast('Pobieram opis z TikToka…', null, 9000);
+  const o = await oembed(v.url || `${TT}/@tiktok/video/${v.vid}`);
+  if (F !== me || F.video !== v) return;
+  if (!o || !o.title) return toast('TikTok nie udostępnił opisu tego filmu. Skopiuj go i wklej w pole.', null, 7000);
+  const n = fillFrom(o.title);
+  if (n.ing || n.st) { toast(filledMsg(n), null, 6000); $(n.ing ? '#fIng' : '#fSteps').closest('.fs').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  $('#capText').value = o.title; grow($('#capText'));
+  toast($$('#fIng .nm').some(e => e.value.trim()) ? 'W opisie nie ma nic nowego.' : 'W opisie tego filmu nie ma składników. Jego treść jest w polu.', null, 7000);
 }
 const filledMsg = n => 'Dodano ' + [n.ing && `${n.ing} ${plural(n.ing, 'składnik', 'składniki', 'składników')}`, n.st && `${n.st} ${plural(n.st, 'krok', 'kroki', 'kroków')}`].filter(Boolean).join(' i ') + '. Sprawdź, czy wszystko się zgadza.';
 const AI_PROMPT = `Wypisz przepis z tego filmu albo ze zrzutów ekranu, które wysyłam. Odpowiedz po polsku, bez komentarzy, dokładnie w tym układzie:
@@ -1272,7 +1294,7 @@ async function mainMenu() {
   let used = '';
   try { const e = await navigator.storage.estimate(); if (e.usage) used = ` Zajmują ${mb(e.usage)}.`; } catch {}
   const v = await actionSheet({
-    title: 'Twoje dane', text: 'Przepisy i filmy są zapisane tylko w tej przeglądarce.' + used, cancel: 'Zamknij',
+    title: 'Twoje dane', text: 'Przepisy i filmy są zapisane tylko w tej przeglądarce.' + used + ' Wersja aplikacji: 3.', cancel: 'Zamknij',
     items: [
       { icon: 'down', label: 'Zapisz kopię z filmami', sub: 'Jeden plik ze wszystkim', value: 'full' },
       { icon: 'text', label: 'Zapisz kopię bez filmów', sub: 'Mały plik: przepisy i okładki', value: 'lite' },
@@ -1366,6 +1388,8 @@ const actions = {
   addIng: () => addIng({}, true), addStep: () => { const l = addStep({}); F.dirty = true; if (F.p && F.p.time() > 0) $('.time', l).value = fmtTime(F.p.time()); $('textarea', l).focus(); },
   delLine: el => { el.closest('.line').remove(); F.dirty = true; },
   grab: el => { $('.time', el.closest('.line')).value = fmtTime(F.p.time()); $('.time', el.closest('.line')).classList.remove('bad'); F.dirty = true; },
+  fetchCap: fetchCaption,
+  fillTT: () => { openForm(D.r); fetchCaption(); },
   fillCap: () => {
     const el = $('#capText'); if (!el.value.trim()) { el.focus(); return toast('Najpierw wklej opis filmu.'); }
     const n = fillFrom(el.value);
